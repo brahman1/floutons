@@ -70,22 +70,25 @@ async function cleanupExport(){
 function region(r,mode){
  const x=Math.max(0,Math.floor(r.x)),y=Math.max(0,Math.floor(r.y)),w=Math.min(canvas.width-x,Math.ceil(r.w)),h=Math.min(canvas.height-y,Math.ceil(r.h));if(w<=0||h<=0)return;
  if(mode==='solid'){ctx.fillStyle='#101915';ctx.fillRect(x,y,w,h);return;}
- if(!supportsCanvasBlur){pixelBlurRegion(x,y,w,h);return;}
+ const sigma=Math.max(12,Math.max(w,h)*.18);
+ if(!supportsCanvasBlur){pixelBlurRegion(x,y,w,h,sigma);return;}
  // Replicate the patch edges before blurring so original facial edges cannot bleed in.
- scratch.width=w+80;scratch.height=h+80;const rx=frame.width/canvas.width,ry=frame.height/canvas.height;sc.drawImage(frame,x*rx,y*ry,w*rx,h*ry,40,40,w,h);sc.drawImage(scratch,40,40,1,h,0,40,40,h);sc.drawImage(scratch,w+39,40,1,h,w+40,40,40,h);sc.drawImage(scratch,0,40,w+80,1,0,0,w+80,40);sc.drawImage(scratch,0,h+39,w+80,1,0,h+40,w+80,40);
+ // The padding must cover the whole blur kernel (3 sigma), or the edges turn translucent and reveal the source.
+ const pad=Math.ceil(sigma*3);
+ scratch.width=w+2*pad;scratch.height=h+2*pad;const rx=frame.width/canvas.width,ry=frame.height/canvas.height;sc.drawImage(frame,x*rx,y*ry,w*rx,h*ry,pad,pad,w,h);sc.drawImage(scratch,pad,pad,1,h,0,pad,pad,h);sc.drawImage(scratch,w+pad-1,pad,1,h,w+pad,pad,pad,h);sc.drawImage(scratch,0,pad,w+2*pad,1,0,0,w+2*pad,pad);sc.drawImage(scratch,0,h+pad-1,w+2*pad,1,0,h+pad,w+2*pad,pad);
  ctx.save();
- try{ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.filter=`blur(${Math.max(12,w*.18)}px)`;ctx.drawImage(scratch,x-40,y-40);}
- catch{ctx.restore();pixelBlurRegion(x,y,w,h);return;}
+ try{ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.filter=`blur(${sigma}px)`;ctx.drawImage(scratch,x-pad,y-pad);}
+ catch{ctx.restore();pixelBlurRegion(x,y,w,h,sigma);return;}
  ctx.restore();
 }
-function pixelBlurRegion(x,y,w,h){
+function pixelBlurRegion(x,y,w,h,sigma){
  try{
   const scale=Math.min(1,256/Math.max(w,h));
   blurPatch.width=Math.max(1,Math.round(w*scale));blurPatch.height=Math.max(1,Math.round(h*scale));
   const rx=frame.width/canvas.width,ry=frame.height/canvas.height;
   blurContext.drawImage(frame,x*rx,y*ry,w*rx,h*ry,0,0,blurPatch.width,blurPatch.height);
   const patch=blurContext.getImageData(0,0,blurPatch.width,blurPatch.height);
-  gaussianBlurPixels(patch.data,patch.width,patch.height,Math.max(12,w*.18)*scale);
+  gaussianBlurPixels(patch.data,patch.width,patch.height,sigma*scale);
   blurContext.putImageData(patch,0,0);
   ctx.drawImage(blurPatch,x,y,w,h);
  }catch{
@@ -174,7 +177,8 @@ $('export').onclick=async()=>{
   for(const format of [new Mp4OutputFormat(),new WebMOutputFormat()]){
    if(aborted)break;
    output=new Output({format,target:new BufferTarget()});
-   conversion=await Conversion.init({input:exportInput,output,tracks:'primary',video:{forceTranscode:true,allowTransformationMetadata:false,processedWidth:canvas.width,processedHeight:canvas.height,process:async sample=>{
+   // Empty tags: never copy the source title, comments or other descriptive metadata.
+   conversion=await Conversion.init({input:exportInput,output,tracks:'primary',tags:{},video:{forceTranscode:true,allowTransformationMetadata:false,processedWidth:canvas.width,processedHeight:canvas.height,process:async sample=>{
     if(aborted)throw new Error('cancelled');
     frame.width=sample.displayWidth;frame.height=sample.displayHeight;sample.draw(frameContext,0,0);
     const result=await detector.detect(frame);
