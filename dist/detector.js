@@ -3,12 +3,12 @@ export class CenterFaceDetector{
  call(data,transfer=[]){return new Promise((resolve,reject)=>{const id=++this.next;const timer=setTimeout(()=>{this.pending.delete(id);reject(new Error('Délai de détection dépassé'));},60000);this.pending.set(id,{resolve,reject,timer});this.worker.postMessage({...data,id},transfer);});}
  async init(){await this.call({type:'init'});return this;}
  async setOptions({minDetectionConfidence}){this.threshold=minDetectionConfidence;}
- async detect(frame){
+ async detect(frame,threshold=this.threshold){
   const factor=Math.min(1,960/Math.max(frame.width,frame.height));
   const width=Math.ceil(frame.width*factor/32)*32,height=Math.ceil(frame.height*factor/32)*32;
   this.input.width=width;this.input.height=height;this.ctx.drawImage(frame,0,0,width,height);
   const pixels=this.ctx.getImageData(0,0,width,height).data.buffer;
-  const result=await this.call({type:'detect',width,height,pixels,threshold:this.threshold},[pixels]);
+  const result=await this.call({type:'detect',width,height,pixels,threshold},[pixels]);
   return{detections:result.boxes.map(b=>({boundingBox:{originX:b.x*frame.width/width,originY:b.y*frame.height/height,width:b.w*frame.width/width,height:b.h*frame.height/height},score:b.score}))};
  }
  close(){this.worker.terminate();for(const item of this.pending.values()){clearTimeout(item.timer);item.reject(new Error('Détecteur fermé'));}this.pending.clear();}

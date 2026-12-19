@@ -58,20 +58,26 @@ test('masks end after the face has gone',()=>{
  assert.equal(plan.at(1.5).length,1);assert.equal(plan.at(2.2).length,0);
 });
 
+test('weak detections extend a clear face but never create one',()=>{
+ const f=face(()=>[.4,.4]),build=score=>{const p=new MaskPlanner(.3);for(let i=0;i<90;i++)p.add(i/FPS,draw([f],i/FPS),W,H,[{...boxAt(f,0),score:score(i)}]);return p.finish();};
+ assert.equal(build(()=>.2).at(1).length,0);
+ const plan=build(i=>i===45?.5:.2);assert.equal(plan.at(0).length,1);assert.equal(plan.at(2.9).length,1);
+});
+
 const gray=new Uint8Array(W*H).map((_,i)=>i%200);
 const source=(count,closed)=>(async function*(){for(let i=0;i<count;i++)yield{timestamp:i/FPS,close(){closed.push(i);}};})();
 const readFrame=()=>({canvas:{width:100,height:100},gray,width:W,height:H});
 test('detectors never receive two images at once and every frame is released',async()=>{
  let calls=0;const closed=[],make=()=>{let busy=false;return{async detect(){assert.equal(busy,false);busy=true;calls++;await new Promise(r=>setTimeout(r,Math.random()*4));busy=false;return{detections:[{boundingBox:{originX:40,originY:40,width:10,height:20}}]};}};};
- const plan=await analyseVideo({samples:source(60,closed),detectors:[make(),make(),make()],readFrame,isCancelled:()=>false,onProgress(){}});
+ const plan=await analyseVideo({samples:source(60,closed),detectors:[make(),make(),make()],interval:.1,threshold:.3,readFrame,isCancelled:()=>false,onProgress(){}});
  assert.equal(calls,21);// every third image, plus the last one
  assert.equal(closed.length,60);assert.equal(plan.at(1).length,1);
 });
 test('a failed detection stops the analysis',async()=>{
- const closed=[];await assert.rejects(analyseVideo({samples:source(30,closed),detectors:[{detect:async()=>{throw new Error('broken');}}],readFrame,isCancelled:()=>false,onProgress(){}}),/broken/);
+ const closed=[];await assert.rejects(analyseVideo({samples:source(30,closed),detectors:[{detect:async()=>{throw new Error('broken');}}],interval:.1,threshold:.3,readFrame,isCancelled:()=>false,onProgress(){}}),/broken/);
 });
 test('cancelling stops the analysis',async()=>{
  const closed=[];let cancelled=false;
- await assert.rejects(analyseVideo({samples:source(90,closed),detectors:[{detect:async()=>({detections:[]})}],readFrame,isCancelled:()=>cancelled,onProgress(time){if(time>1)cancelled=true;}}),/cancelled/);
+ await assert.rejects(analyseVideo({samples:source(90,closed),detectors:[{detect:async()=>({detections:[]})}],interval:.1,threshold:.3,readFrame,isCancelled:()=>cancelled,onProgress(time){if(time>1)cancelled=true;}}),/cancelled/);
  assert.ok(closed.length<90);
 });

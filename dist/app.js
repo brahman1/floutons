@@ -1,4 +1,4 @@
-import { CenterFaceDetector } from './detector.js';
+import { CenterFaceDetector } from './detector.js?v=20261219-two-pass';
 import { FaceTracker, manualAt, putKey } from './tracker.js?v=20261219-two-pass';
 import { analyseVideo, normalise } from './analysis.js?v=20261219-two-pass';
 import { ExportActivity } from './export-activity.js?v=20261219-two-pass';
@@ -133,8 +133,11 @@ function readGray(){
 }
 function paintFrame(tracked,snapshotTime){
  ctx.drawImage(frame,0,0,canvas.width,canvas.height);const mode=chosenMode(),held=tracked.filter(t=>t.held).length,seen=tracked.length-held;
- for(const b of tracked){const margin=.25+(b.held?b.gap*.35:0);region({x:(b.x-b.w*margin)*canvas.width,y:(b.y-b.h*(margin+.05))*canvas.height,w:b.w*(1+2*margin)*canvas.width,h:b.h*(1.1+2*margin)*canvas.height},mode);}
- for(const m of masks){const r=manualAt(m,snapshotTime);if(r)region({x:r.x*canvas.width,y:r.y*canvas.height,w:r.w*canvas.width,h:r.h*canvas.height},mode);}
+ const zones=[];
+ for(const b of tracked){const margin=.25+(b.held?b.gap*.35:0);zones.push({x:(b.x-b.w*margin)*canvas.width,y:(b.y-b.h*(margin+.05))*canvas.height,w:b.w*(1+2*margin)*canvas.width,h:b.h*(1.1+2*margin)*canvas.height});}
+ for(const m of masks){const r=manualAt(m,snapshotTime);if(r)zones.push({x:r.x*canvas.width,y:r.y*canvas.height,w:r.w*canvas.width,h:r.h*canvas.height});}
+ // Each zone is blurred from the source image: draw the strongest blur last so a small zone cannot weaken a larger one.
+ zones.sort((a,b)=>Math.max(a.w,a.h)-Math.max(b.w,b.h)).forEach(zone=>region(zone,mode));
  // Small proportional signature, visible in both the preview and every exported frame.
  ctx.save();
  const watermarkSize=Math.min(canvas.width*.032,Math.min(canvas.width,canvas.height)*.024),watermarkMargin=Math.min(canvas.width,canvas.height)*.018;
@@ -183,7 +186,7 @@ async function analyseFile(onProgress){
  const detectors=await openDetectors();
  try{
   exportActivity.beginProcessing();
-  return await analyseVideo({samples:new VideoSampleSink(track).samples(),detectors,isCancelled:()=>aborted,
+  return await analyseVideo({samples:new VideoSampleSink(track).samples(),detectors,interval:detectors.length>2?.033:.065,threshold:detector.threshold,isCancelled:()=>aborted,
    readFrame:sample=>{loadSample(sample);const gray=readGray();return{canvas:frame,gray,width:grayCanvas.width,height:grayCanvas.height};},
    onProgress:time=>onProgress(Math.min(1,Math.max(0,time/sourceDuration)))});
  }finally{for(const engine of detectors)if(engine!==detector)engine.close();}
