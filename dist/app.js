@@ -218,7 +218,7 @@ $('export').onclick=async()=>{
    await conversion.cancel();conversion=null;
   }
   if(aborted)throw new Error('cancelled');
-  if(!conversion)throw new Error('Ce navigateur ne peut pas encoder cette vidéo avec les options choisies. Essayez Chrome ou Edge récent.');
+  if(!conversion)throw new Error('Ce navigateur ne peut pas encoder cette vidéo avec les options choisies. '+(keepAudio?'Décochez le son et réessayez, ou utilisez':'Essayez')+' Chrome ou Edge récent.');
   // The converter shifts videos that do not start at zero; the plan keeps the source times.
   startOffset=Math.max(0,await exportInput.getFirstTimestamp(conversion.utilizedTracks));
   const ready=Boolean(plan),share=ready?0:.8;

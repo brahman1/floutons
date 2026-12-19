@@ -18,7 +18,7 @@ avec une implémentation adaptée au navigateur.
 Les fichiers du moteur et du modèle sont servis par ce site ; les vidéos
 ne sont jamais envoyées. Cloudflare Web Analytics mesure les visites, les pages vues et les performances du site. Cette mesure n'envoie pas vos fichiers vidéo à Cloudflare.
 Le navigateur réencode les images masquées à la résolution choisie.
-Le son est retiré par défaut ou conservé selon le choix de l’utilisateur.
+Le son est conservé par défaut ou retiré selon le choix de l’utilisateur.
 
 Mediabunny 1.61.0 — MPL-2.0 — https://mediabunny.dev
 Licence : /assets/mediabunny-LICENSE.txt
