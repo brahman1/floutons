@@ -1,8 +1,9 @@
 import { CenterFaceDetector } from './detector.js';
-import { FaceTracker, manualAt, putKey } from './tracker.js';
-import { ExportActivity } from './export-activity.js?v=20261004-wake-eta';
+import { FaceTracker, manualAt, putKey } from './tracker.js?v=20261219-two-pass';
+import { analyseVideo, normalise } from './analysis.js?v=20261219-two-pass';
+import { ExportActivity } from './export-activity.js?v=20261219-two-pass';
 import { gaussianBlurPixels } from './pixel-blur.js?v=20261004-pixel-blur';
-import {Input, Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, Conversion, ALL_FORMATS, BlobSource} from './assets/mediabunny.mjs';
+import {Input, Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, Conversion, ALL_FORMATS, BlobSource, VideoSampleSink} from './assets/mediabunny.mjs';
 const $=id=>document.getElementById(id);
 const video=$('source'),canvas=$('canvas'),ctx=canvas.getContext('2d'),scratch=document.createElement('canvas'),sc=scratch.getContext('2d');
 let detector,modelPromise,fileURL,outputURL,fileName='video',masks=[],drawing=false,start=null,draft=null,busy=false,conversion=null,sourceFile=null,aborted=false,lastTime=-1,loopToken=0;
@@ -40,6 +41,7 @@ const frame=document.createElement('canvas'),frameContext=frame.getContext('2d')
 let renderTask=null,renderAgain=false;
 const tracker=new FaceTracker(),grayCanvas=document.createElement('canvas'),grayContext=grayCanvas.getContext('2d',{willReadFrequently:true});
 let maskHistory=[];
+let plan=null; // Face positions for the whole current file, filled by the first export.
 function syncMaskList(){const selected=$('mask-select').value;$('mask-select').replaceChildren(new Option('Nouvelle zone',''));masks.forEach((m,i)=>$('mask-select').add(new Option(`Zone ${i+1} · ${m.keys.length} position${m.keys.length>1?'s':''}`,String(i))));$('mask-select').value=selected;}
 
 const message=(text,error=false)=>{$('status').textContent=text;$('status').classList.toggle('error',error);};
@@ -50,6 +52,12 @@ async function loadModel(){
  if(detector)return detector;
  if(!modelPromise)modelPromise=(async()=>{message('Préparation du détecteur sur votre appareil…');const engine=new CenterFaceDetector();try{await engine.init();await engine.setOptions({minDetectionConfidence:Number($('sensitivity').value)/100});detector=engine;return detector;}catch(e){engine.close();throw e;}})().catch(e=>{modelPromise=null;throw e;});
  return modelPromise;
+}
+// Several detectors share the analysis on computers; phones keep one to save memory.
+async function openDetectors(){
+ const cores=navigator.hardwareConcurrency||2,wanted=mobileDevice||(navigator.deviceMemory||8)<4?1:Math.max(1,Math.min(4,Math.floor(cores/2)));
+ const extra=await Promise.all(Array.from({length:wanted-1},async()=>{const engine=new CenterFaceDetector();try{await engine.init();await engine.setOptions({minDetectionConfidence:detector.threshold});return engine;}catch{engine.close();return null;}}));
+ return[detector,...extra.filter(Boolean)];
 }
 function controls(){for(const id of ['play','seek','sensitivity','addmask','replace','export'])$(id).disabled=busy||!detector||!fileURL;for(const id of ['resolution','keep-audio','mask-select'])$(id).disabled=busy;document.querySelectorAll('[name=mode]').forEach(e=>e.disabled=busy);$('file').disabled=busy;$('undo').disabled=busy||!maskHistory.length;$('cancel').hidden=!busy;}
 function resizeCanvas(){
@@ -107,17 +115,24 @@ async function renderFrame(){
  // Detect BEFORE drawing: if detection fails, no raw frame reaches the recording canvas.
  const snapshotTime=video.currentTime,snapshotURL=fileURL;
  frame.width=video.videoWidth;frame.height=video.videoHeight;frameContext.drawImage(video,0,0);
+ if(plan){paintFrame(plan.at(snapshotTime),snapshotTime);return;}
  const result=await detector.detect(frame);
  if(busy||snapshotURL!==fileURL)return;
  if(video.paused&&Math.abs(video.currentTime-snapshotTime)>.1){renderAgain=true;return;}
- paintFrame(result,snapshotTime);
+ paintFrame(tracker.update(normalise(result,frame),readGray(),grayCanvas.width,grayCanvas.height,snapshotTime),snapshotTime);
 }
-function paintFrame(result,snapshotTime){
- ctx.drawImage(frame,0,0,canvas.width,canvas.height);const sx=canvas.width/frame.width,sy=canvas.height/frame.height,mode=chosenMode();
- grayCanvas.width=320;grayCanvas.height=Math.max(1,Math.round(frame.height/frame.width*320));grayContext.drawImage(frame,0,0,grayCanvas.width,grayCanvas.height);
- const rgba=grayContext.getImageData(0,0,grayCanvas.width,grayCanvas.height).data,gray=new Uint8Array(rgba.length/4);for(let i=0;i<gray.length;i++)gray[i]=(rgba[i*4]*.299+rgba[i*4+1]*.587+rgba[i*4+2]*.114)|0;
- const boxes=result.detections.map(d=>({x:d.boundingBox.originX/frame.width,y:d.boundingBox.originY/frame.height,w:d.boundingBox.width/frame.width,h:d.boundingBox.height/frame.height}));
- const tracked=tracker.update(boxes,gray,grayCanvas.width,grayCanvas.height,snapshotTime),held=tracked.filter(t=>t.held).length;
+function loadSample(sample){
+ if(frame.width!==sample.displayWidth||frame.height!==sample.displayHeight){frame.width=sample.displayWidth;frame.height=sample.displayHeight;}
+ sample.draw(frameContext,0,0);
+}
+function readGray(){
+ const height=Math.max(1,Math.round(frame.height/frame.width*320));if(grayCanvas.width!==320||grayCanvas.height!==height){grayCanvas.width=320;grayCanvas.height=height;}
+ grayContext.drawImage(frame,0,0,320,height);
+ const rgba=grayContext.getImageData(0,0,320,height).data,gray=new Uint8Array(rgba.length/4);for(let i=0;i<gray.length;i++)gray[i]=(rgba[i*4]*.299+rgba[i*4+1]*.587+rgba[i*4+2]*.114)|0;
+ return gray;
+}
+function paintFrame(tracked,snapshotTime){
+ ctx.drawImage(frame,0,0,canvas.width,canvas.height);const mode=chosenMode(),held=tracked.filter(t=>t.held).length,seen=tracked.length-held;
  for(const b of tracked){const margin=.25+(b.held?b.gap*.35:0);region({x:(b.x-b.w*margin)*canvas.width,y:(b.y-b.h*(margin+.05))*canvas.height,w:b.w*(1+2*margin)*canvas.width,h:b.h*(1.1+2*margin)*canvas.height},mode);}
  for(const m of masks){const r=manualAt(m,snapshotTime);if(r)region({x:r.x*canvas.width,y:r.y*canvas.height,w:r.w*canvas.width,h:r.h*canvas.height},mode);}
  // Small proportional signature, visible in both the preview and every exported frame.
@@ -128,7 +143,7 @@ function paintFrame(result,snapshotTime){
  ctx.strokeText('floutons.com',canvas.width-watermarkMargin,watermarkMargin);
  ctx.fillText('floutons.com',canvas.width-watermarkMargin,watermarkMargin);ctx.restore();
  if(draft){ctx.save();ctx.strokeStyle='#d7f67c';ctx.lineWidth=3;ctx.strokeRect(draft.x*canvas.width,draft.y*canvas.height,draft.w*canvas.width,draft.h*canvas.height);ctx.restore();}
- $('facecount').textContent=`${result.detections.length} visage${result.detections.length>1?'s':''} détecté${result.detections.length>1?'s':''} · ${masks.length} zone${masks.length>1?'s':''} manuelle${masks.length>1?'s':''} · ${held} masque${held>1?'s':''} maintenu${held>1?'s':''}`;
+ $('facecount').textContent=`${seen} visage${seen>1?'s':''} détecté${seen>1?'s':''} · ${masks.length} zone${masks.length>1?'s':''} manuelle${masks.length>1?'s':''} · ${held} masque${held>1?'s':''} maintenu${held>1?'s':''}`;
  $('seek').value=snapshotTime;$('time').textContent=`${clock(snapshotTime)} / ${clock(sourceDuration)}`;
 }
 async function safeRender(){try{await render();return true;}catch(e){video.pause();message('La détection a échoué. Aucun export valide n’a été conservé. Rechargez la vidéo pour réessayer.',true);if(busy){aborted=true;conversion?.cancel().catch(()=>{});}return false;}}
@@ -142,7 +157,7 @@ function once(target,event,timeout=15000){return new Promise((resolve,reject)=>{
 async function openFile(file){
  if(!file||busy)return;if(file.size>200*1024*1024){message('Cette version accepte des fichiers de 200 Mo maximum.',true);return;}
  $('blur-warning').hidden=true;
- video.pause();invalidate();drawing=false;canvas.classList.remove('drawing');$('addmask').textContent='Ajouter une zone à masquer';masks=[];maskHistory=[];syncMaskList();tracker.reset();
+ video.pause();invalidate();drawing=false;canvas.classList.remove('drawing');$('addmask').textContent='Ajouter une zone à masquer';masks=[];maskHistory=[];plan=null;syncMaskList();tracker.reset();
  if(fileURL)URL.revokeObjectURL(fileURL);fileURL=URL.createObjectURL(file);sourceFile=file;fileName=file.name.replace(/\.[^.]+$/,'');$('filename').textContent=file.name;$('stage').hidden=true;$('dropzone').hidden=false;message('Ouverture de la vidéo…');$('export').disabled=true;
  try{const metadata=once(video,'loadedmetadata');video.src=fileURL;video.load();await metadata;if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>180)throw new Error('Choisissez une vidéo de 3 minutes maximum.');if(video.readyState<2)await once(video,'loadeddata');$('seek').max=video.duration;resizeCanvas();await loadModel();$('dropzone').hidden=true;$('stage').hidden=false;await render();message('Vidéo prête. Relisez l’aperçu et ajoutez des zones si nécessaire.');controls();}
  catch(e){URL.revokeObjectURL(fileURL);fileURL=null;video.removeAttribute('src');video.load();$('stage').hidden=true;$('dropzone').hidden=false;message(e.message==='Choisissez une vidéo de 3 minutes maximum.'?e.message:'Impossible de préparer cette vidéo. Essayez un MP4 dans Chrome ou Edge récent.',true);controls();}
@@ -151,7 +166,7 @@ $('file').addEventListener('change',e=>{openFile(e.target.files[0]);e.target.val
 const dz=$('dropzone');['dragenter','dragover'].forEach(type=>dz.addEventListener(type,e=>{e.preventDefault();dz.classList.add('dragging');}));['dragleave','drop'].forEach(type=>dz.addEventListener(type,e=>{e.preventDefault();dz.classList.remove('dragging');}));dz.addEventListener('drop',e=>openFile(e.dataTransfer.files[0]));
 $('play').onclick=async()=>{if(video.paused){try{await video.play();}catch{message('La lecture n’a pas démarré. Réessayez.',true);}}else video.pause();};
 $('seek').oninput=()=>{video.pause();video.currentTime=Number($('seek').value);};
-$('sensitivity').onchange=async()=>{video.pause();tracker.reset();invalidate();$('sensitivity-value').textContent=Number($('sensitivity').value)<=35?'Élevée':'Modérée';if(detector){await detector.setOptions({minDetectionConfidence:Number($('sensitivity').value)/100});safeRender();}};
+$('sensitivity').onchange=async()=>{video.pause();tracker.reset();plan=null;invalidate();$('sensitivity-value').textContent=Number($('sensitivity').value)<=35?'Élevée':'Modérée';if(detector){await detector.setOptions({minDetectionConfidence:Number($('sensitivity').value)/100});safeRender();}};
 document.querySelectorAll('[name=mode]').forEach(el=>el.onchange=()=>{invalidate();$('blur-warning').hidden=true;safeRender();if(el.value==='blur'&&!supportsCanvasBlur)message('Le flou est calculé directement sur les pixels pour ce navigateur.');});
 $('resolution').onchange=()=>{video.pause();invalidate();if(fileURL&&video.videoWidth){resizeCanvas();safeRender();}};
 $('keep-audio').onchange=()=>invalidate();
@@ -161,6 +176,18 @@ canvas.onpointerdown=e=>{if(!drawing||busy)return;start=point(e);canvas.setPoint
 canvas.onpointermove=e=>{if(!start)return;const p=point(e);draft={x:Math.min(start.x,p.x),y:Math.min(start.y,p.y),w:Math.abs(p.x-start.x),h:Math.abs(p.y-start.y)};safeRender();};
 canvas.onpointerup=()=>{if(draft&&draft.w>.01&&draft.h>.01){maskHistory.push(structuredClone(masks));let selected=$('mask-select').value;let mask=selected!==''?masks[Number(selected)]:null;if(!mask){mask={keys:[]};masks.push(mask);selected=String(masks.length-1);}putKey(mask,draft,video.currentTime);syncMaskList();$('mask-select').value=selected;invalidate();}start=null;draft=null;safeRender();controls();};canvas.onpointercancel=()=>{start=null;draft=null;safeRender();};
 $('undo').onclick=()=>{masks=maskHistory.pop()||[];syncMaskList();invalidate();safeRender();controls();};
+async function analyseFile(onProgress){
+ const track=await exportInput.getPrimaryVideoTrack();
+ if(!track||!await track.canDecode())throw new Error('Codec vidéo non pris en charge.');
+ message('Étape 1 sur 2 · Préparation de la recherche des visages…');
+ const detectors=await openDetectors();
+ try{
+  exportActivity.beginProcessing();
+  return await analyseVideo({samples:new VideoSampleSink(track).samples(),detectors,isCancelled:()=>aborted,
+   readFrame:sample=>{loadSample(sample);const gray=readGray();return{canvas:frame,gray,width:grayCanvas.width,height:grayCanvas.height};},
+   onProgress:time=>onProgress(Math.min(1,Math.max(0,time/sourceDuration)))});
+ }finally{for(const engine of detectors)if(engine!==detector)engine.close();}
+}
 $('export').onclick=async()=>{
  if(busy)return;
  if(!window.VideoEncoder||!window.VideoDecoder){message('L’export nécessite Chrome ou Edge récent.',true);return;}
@@ -173,17 +200,14 @@ $('export').onclick=async()=>{
   // Release the preview decoder before opening the export decoder (limited on iOS).
   previewResumeTime=video.currentTime;sourceDuration=video.duration;previewReleased=true;video.removeAttribute('src');video.load();
   exportInput=new Input({formats:ALL_FORMATS,source:new BlobSource(sourceFile)});
-  let output,mime,extension;
+  let output,mime,extension,startOffset=0;
   for(const format of [new Mp4OutputFormat(),new WebMOutputFormat()]){
    if(aborted)break;
    output=new Output({format,target:new BufferTarget()});
    // Empty tags: never copy the source title, comments or other descriptive metadata.
-   conversion=await Conversion.init({input:exportInput,output,tracks:'primary',tags:{},video:{forceTranscode:true,allowTransformationMetadata:false,processedWidth:canvas.width,processedHeight:canvas.height,process:async sample=>{
-    if(aborted)throw new Error('cancelled');
-    frame.width=sample.displayWidth;frame.height=sample.displayHeight;sample.draw(frameContext,0,0);
-    const result=await detector.detect(frame);
-    if(aborted)throw new Error('cancelled');
-    paintFrame(result,sample.timestamp);return canvas;
+   conversion=await Conversion.init({input:exportInput,output,tracks:'primary',tags:{},video:{forceTranscode:true,allowTransformationMetadata:false,processedWidth:canvas.width,processedHeight:canvas.height,process:sample=>{
+    if(aborted||!plan)throw new Error('cancelled');
+    loadSample(sample);paintFrame(plan.at(sample.timestamp+startOffset),sample.timestamp);return canvas;
    }},audio:{discard:!keepAudio}});
    const videoUsed=conversion.utilizedTracks.some(t=>t.type==='video');
    const lost=conversion.discardedTracks.some(t=>!['discarded_by_user','max_track_count_reached','not_primary_track'].includes(t.reason));
@@ -192,14 +216,17 @@ $('export').onclick=async()=>{
   }
   if(aborted)throw new Error('cancelled');
   if(!conversion)throw new Error('Ce navigateur ne peut pas encoder cette vidéo avec les options choisies. Essayez Chrome ou Edge récent.');
-  conversion.onProgress=p=>{$('progress').value=p;exportActivity.update(p);message(`Traitement des images : ${Math.round(p*100)} % · la cadence d’origine sera conservée.`);};
-  message('Traitement de toutes les images avant reconstruction de la vidéo…');
+  // The converter shifts videos that do not start at zero; the plan keeps the source times.
+  startOffset=Math.max(0,await exportInput.getFirstTimestamp(conversion.utilizedTracks));
+  const ready=Boolean(plan),share=ready?0:.8;
+  if(!ready)plan=await analyseFile(p=>{$('progress').value=p*share;exportActivity.update(p);message(`Étape 1 sur 2 · Recherche des visages dans toute la vidéo : ${Math.round(p*100)} %`);});
+  conversion.onProgress=p=>{$('progress').value=share+p*(1-share);exportActivity.update(p);message(`${ready?'Visages déjà repérés':'Étape 2 sur 2'} · Création de la vidéo masquée : ${Math.round(p*100)} %`);};
   exportActivity.beginProcessing();
   await conversion.execute();
   if(aborted)throw new Error('cancelled');
   const blob=new Blob([output.target.buffer],{type:mime});if(!blob.size)throw new Error('Le fichier créé est vide.');
   exportBlob=blob;outputURL=URL.createObjectURL(blob);$('open-output').href=outputURL;$('output').src=outputURL;$('download').href=outputURL;$('download').download=`${fileName}-masquee.${extension}`;
-  $('result').hidden=false;message(`Vidéo créée ${keepAudio?'avec le son':'sans son'}, à la cadence d’origine. Vérifiez le résultat avant de télécharger.`);playCompletionSound();$('result').scrollIntoView({behavior:'smooth',block:'start'});
+  $('result').hidden=false;message(`Vidéo créée ${keepAudio?'avec le son':'sans son'}, à la cadence d’origine. Vérifiez le résultat avant de télécharger. Si un visage manque, ajoutez une zone et recréez la vidéo : ce sera plus rapide, l’analyse est déjà faite.`);playCompletionSound();$('result').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){
   if(conversion)await conversion.cancel().catch(()=>{});
   const decoding=/decoder|decode|decoding|codec/i.test(e.message||'');

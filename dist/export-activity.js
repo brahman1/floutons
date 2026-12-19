@@ -12,7 +12,7 @@ export class ExportActivity {
   this.active=true;this.session++;this.progress=0;this.started=null;this.lockMessage='Demande de maintien de l’écran allumé…';
   this.element.hidden=false;this.paint();this.timer=setInterval(()=>this.paint(),1000);this.acquire();
  }
- beginProcessing(){this.started=performance.now();this.paint();}
+ beginProcessing(){this.started=performance.now();this.progress=0;this.paint();}
  update(progress){if(Number.isFinite(progress))this.progress=Math.max(this.progress,Math.min(1,Math.max(0,progress)));this.paint();}
  async acquire(){
   if(!this.active||document.visibilityState!=='visible'||this.lock||this.pending)return;
@@ -41,10 +41,10 @@ export class ExportActivity {
   if(this.started!==null){
    const elapsed=(performance.now()-this.started)/1000;
    let remaining='Calcul du temps restant…';
-   if(this.progress>=.995)remaining='Finalisation de la vidéo…';
+   if(this.progress>=.995)remaining='Fin de l’étape…';
    else if(elapsed>=5&&this.progress>=.005){
     const seconds=elapsed*(1-this.progress)/this.progress;
-    remaining=`Temps restant estimé : ${formatWait(seconds)}`;
+    remaining=`Temps restant estimé pour cette étape : ${formatWait(seconds)}`;
    }
    timing=`Temps écoulé : ${formatWait(elapsed)} · ${remaining}`;
   }

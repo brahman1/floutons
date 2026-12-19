@@ -16,8 +16,12 @@ Masquage des visages dans les vidéos, entièrement dans le navigateur. Aucun fi
 
 Ouvrir http://localhost:8765 dans Chrome ou Edge récent.
 
+## Tests
+
+`node --test tests/*.test.mjs`
+
 ## Fonctionnement
 
-CenterFace via ONNX Runtime détecte les visages. Le suivi conserve les masques pendant les brèves pertes de détection. Les corrections manuelles peuvent suivre plusieurs positions dans le temps. Mediabunny traite chaque image à l’export puis conserve les timestamps et la cadence de la source. Le son est facultatif ; la résolution d’origine est proposée par défaut.
+CenterFace via ONNX Runtime détecte les visages. L’export se fait en deux passes : `dist/analysis.js` détecte une dizaine d’images par seconde et suit chaque visage sur toutes les images, puis la vidéo est masquée et réencodée. Les masques commencent 0,5 s avant la première détection, durent 0,8 s après la dernière et comblent les pertes de 2 s au plus. Les corrections manuelles peuvent suivre plusieurs positions dans le temps. Mediabunny traite chaque image à l’export puis conserve les timestamps et la cadence de la source. Le son est facultatif ; la résolution d’origine est proposée par défaut.
 
 Limites : 3 minutes et 200 Mo. Vérifier la vidéo exportée avant de la partager : la détection automatique peut manquer des visages. Les dépendances, le modèle et leurs licences sont dans `dist/assets`; voir `dist/licenses.txt`.
