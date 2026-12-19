@@ -22,3 +22,17 @@ Le son est conservé par défaut ou retiré selon le choix de l’utilisateur.
 
 Mediabunny 1.61.0 — MPL-2.0 — https://mediabunny.dev
 Licence : /assets/mediabunny-LICENSE.txt
+
+-----
+English
+
+Floutons processes videos locally. Video files are never uploaded.
+Face detection: CenterFace by Star-Clouds (MIT), model taken from ORB-HD/deface
+with input and output sizes adapted to accept images of any size.
+Local engine: ONNX Runtime Web 1.20.1 by Microsoft (MIT).
+Video reading and writing: Mediabunny 1.61.0 (MPL-2.0).
+WebM duration: fix-webm-duration 1.0.6 (MIT).
+Cloudflare Web Analytics measures visits, page views and site performance.
+It does not send your video files to Cloudflare.
+Sound is kept by default or removed, as the user chooses.
+Licence texts: see the paths and links above.

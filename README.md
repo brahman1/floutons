@@ -16,6 +16,12 @@ Masquage des visages dans les vidéos, entièrement dans le navigateur. Aucun fi
 
 Ouvrir http://localhost:8765 dans Chrome ou Edge récent.
 
+## Langues et indexation
+
+Français : `dist/index.html`. Anglais : `dist/en/index.html`. Les deux pages partagent les mêmes scripts ; les textes affichés par les scripts sont dans `dist/messages.js`. Toute modification d’une page doit être reportée dans l’autre, puis `lastmod` mis à jour dans `dist/sitemap.xml`.
+
+`dist/404.html` fait répondre 404 aux adresses inconnues. `dist/_headers` retire `floutons.pages.dev` des moteurs de recherche. Le fichier `dist/<clé>.txt` sert à signaler les changements à Bing et aux autres moteurs compatibles IndexNow.
+
 ## Tests
 
 `node --test tests/*.test.mjs`

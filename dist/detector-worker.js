@@ -20,5 +20,5 @@ self.onmessage=async({data})=>{
   boxes.sort((a,b)=>b.score-a.score);const kept=[];
   for(const box of boxes){if(box.w<2||box.h<2)continue;if(kept.some(b=>{const area=Math.max(0,Math.min(box.x+box.w,b.x+b.w)-Math.max(box.x,b.x))*Math.max(0,Math.min(box.y+box.h,b.y+b.h)-Math.max(box.y,b.y));return area/(box.w*box.h+b.w*b.h-area)>.3;}))continue;kept.push(box);}
   Object.values(outputs).forEach(t=>t.dispose());postMessage({id:data.id,boxes:kept});
- }catch(e){postMessage({id:data.id,error:e.message||'Erreur de détection'});}
+ }catch(e){postMessage({id:data.id,error:e.message||''});}
 };

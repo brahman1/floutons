@@ -4,3 +4,7 @@
   Cache-Control: no-cache
 /*
   X-Content-Type-Options: nosniff
+/en/
+  Cache-Control: no-cache
+https://floutons.pages.dev/*
+  X-Robots-Tag: noindex
