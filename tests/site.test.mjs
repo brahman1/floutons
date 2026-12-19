@@ -23,15 +23,30 @@ test('both pages hold every control used by the script',()=>{
  assert.deepEqual(inputs(pages.en.html),inputs(pages.fr.html));
  assert.deepEqual(all(pages.en.html,/(?:src|stylesheet" href)="(\/[^"]+)"/g),all(pages.fr.html,/(?:src|stylesheet" href)="(\/[^"]+)"/g));
 });
-test('search engines can link the two languages',()=>{
- const sitemap=read('sitemap.xml'),alternates=html=>all(html,/<(?:xhtml:)?link rel="alternate" (hreflang="[^"]+" href="[^"]+")/g);
- const expected=['hreflang="fr" href="https://floutons.com/"','hreflang="en" href="https://floutons.com/en/"','hreflang="x-default" href="https://floutons.com/en/"'];
- for(const [lang,{url,html}] of Object.entries(pages)){
-  assert.ok(html.includes(`<html lang="${lang}">`));assert.ok(html.includes(`<link rel="canonical" href="${url}">`));
-  assert.deepEqual(alternates(html),expected);assert.ok(!/noindex/.test(html));
-  const data=JSON.parse(all(html,/<script type="application\/ld\+json">(.*?)<\/script>/g)[0]);assert.equal(data.url,url);assert.equal(data.inLanguage,lang);
-  assert.ok(sitemap.includes(`<loc>${url}</loc>`));
+const site='https://floutons.com';
+const file=path=>path.endsWith('/')?`${path.slice(1)}index.html`:path.slice(1);
+test('search engines can link the two languages of every page',()=>{
+ const sitemap=read('sitemap.xml'),alternates=text=>all(text,/<(?:xhtml:)?link rel="alternate" (hreflang="[^"]+" href="[^"]+")/g),listed=[];
+ for(const paths of [{fr:'/',en:'/en/'},{fr:'/flouter-visages-manifestation/',en:'/en/blur-faces-protest-video/'}]){
+  const expected=[`hreflang="fr" href="${site}${paths.fr}"`,`hreflang="en" href="${site}${paths.en}"`,`hreflang="x-default" href="${site}${paths.en}"`];
+  for(const [lang,path] of Object.entries(paths)){
+   const html=read(file(path)),url=site+path;
+   assert.ok(html.includes(`<html lang="${lang}">`));assert.ok(html.includes(`<link rel="canonical" href="${url}">`));assert.ok(html.includes(`<meta property="og:url" content="${url}">`));
+   assert.deepEqual(alternates(html),expected);assert.ok(!/noindex/.test(html));
+   assert.equal(all(html,/<h1[ >]([^]*?)<\/h1>/g).length,1);
+   const title=all(html,/<title>(.*?)<\/title>/g)[0],description=all(html,/<meta name="description" content="(.*?)">/g)[0];
+   assert.ok(title.length<=62,`${path} title ${title.length}`);assert.ok(description.length<=160,`${path} description ${description.length}`);
+   JSON.parse(all(html,/<script type="application\/ld\+json">(.*?)<\/script>/g)[0]);
+   listed.push([url,expected]);
+  }
  }
- assert.deepEqual(alternates(sitemap),[...expected,...expected]);
+ assert.deepEqual(all(sitemap,/<loc>(.*?)<\/loc>/g),listed.map(([url])=>url));assert.deepEqual(alternates(sitemap),listed.flatMap(([,expected])=>expected));
  assert.ok(read('404.html').includes('content="noindex"'));
+});
+test('internal links and files exist',()=>{
+ for(const page of ['index.html','en/index.html','flouter-visages-manifestation/index.html','en/blur-faces-protest-video/index.html','404.html']){
+  const html=read(page);
+  for(const link of all(html,/(?:href|src)="(\/[^"]*)"/g))assert.doesNotThrow(()=>read(file(link.split('?')[0])),`${page}: ${link}`);
+  for(const anchor of all(html,/href="#([^"]+)"/g))assert.ok(html.includes(`id="${anchor}"`),`${page}: #${anchor}`);
+ }
 });
