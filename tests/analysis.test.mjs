@@ -15,7 +15,7 @@ function draw(faces,time){
  return gray;
 }
 // Share of the face covered by one mask, with the margins used by app.js.
-const covered=(face,boxes)=>Math.max(0,...boxes.map(b=>{const m=.25+(b.held?b.gap*.35:0),l=b.x-b.w*m,t=b.y-b.h*(m+.05),r=l+b.w*(1+2*m),d=t+b.h*(1.1+2*m);
+const covered=(face,boxes)=>Math.max(0,...boxes.map(b=>{const m=b.margin??.25+(b.held?b.gap*.35:0),l=b.x-b.w*m,t=b.y-b.h*(m+.05),r=l+b.w*(1+2*m),d=t+b.h*(1.1+2*m);
  return Math.max(0,Math.min(r,face.x+face.w)-Math.max(l,face.x))*Math.max(0,Math.min(d,face.y+face.h)-Math.max(t,face.y))/(face.w*face.h);}));
 // seen(faceIndex,time) says whether the detector finds that face.
 function run(faces,seconds,seen){
@@ -42,6 +42,17 @@ test('a loss of 1.5 seconds is covered',t=>{
 test('a shaking camera is followed between detections',t=>{
  const r=run([face(s=>[.4+.03*Math.sin(s*31),.4+.04*Math.sin(s*27)],.04,.1)],4,()=>true);t.diagnostic(`frames exposed: ${r.misses}`);
  assert.equal(r.misses,0);
+});
+test('a face too plain to match follows the camera',()=>{
+ // Nothing but the background moves visibly: the flat face can only be followed through the camera movement.
+ const at=i=>[.3+i*4/W,.4],shot=i=>{const g=new Uint8Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const u=x-i*4;g[y*W+x]=x>=96+i*4-26&&x<96+i*4+45&&y>=52&&y<117?100:70+noise(u>>2,y>>2,1)*60;}return g;};
+ const planner=new MaskPlanner();for(let i=0;i<30;i++)planner.add(i/FPS,shot(i),W,H,i<3?[{x:at(i)[0],y:at(i)[1],w:.06,h:.14}]:[]);
+ const plan=planner.finish();for(const i of [5,12,20])assert.ok(covered({x:at(i)[0],y:at(i)[1],w:.06,h:.14},plan.at(i/FPS))>=.95,`frame ${i}`);
+});
+test('a face seen too small keeps the size found just after',()=>{
+ const f=face(()=>[.4,.4]),planner=new MaskPlanner();
+ for(let i=0;i<30;i++)planner.add(i/FPS,draw([f],i/FPS),W,H,[i<10?{x:.42,y:.45,w:.04,h:.08}:boxAt(f,0)]);
+ const plan=planner.finish();for(const i of [0,5,9])assert.ok(covered(boxAt(f,0),plan.at(i/FPS))>=.99,`frame ${i}`);
 });
 test('a small crowd with irregular detections stays masked',t=>{
  const crowd=Array.from({length:8},(_,k)=>face(s=>[.04+k*.11+.02*Math.sin(s*2+k),.3+(k%3)*.18+.02*Math.cos(s*3+k)],.05,.12));

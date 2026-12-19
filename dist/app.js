@@ -1,6 +1,6 @@
 import { CenterFaceDetector } from './detector.js?v=20261219-two-pass';
-import { FaceTracker, manualAt, putKey } from './tracker.js?v=20261219-two-pass';
-import { analyseVideo, normalise } from './analysis.js?v=20261219-two-pass';
+import { FaceTracker, manualAt, putKey } from './tracker.js?v=20261219-camera';
+import { analyseVideo, normalise } from './analysis.js?v=20261219-camera';
 import { ExportActivity } from './export-activity.js?v=20261219-two-pass';
 import { gaussianBlurPixels } from './pixel-blur.js?v=20261004-pixel-blur';
 import {Input, Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, Conversion, ALL_FORMATS, BlobSource, VideoSampleSink} from './assets/mediabunny.mjs';
@@ -134,7 +134,7 @@ function readGray(){
 function paintFrame(tracked,snapshotTime){
  ctx.drawImage(frame,0,0,canvas.width,canvas.height);const mode=chosenMode(),held=tracked.filter(t=>t.held).length,seen=tracked.length-held;
  const zones=[];
- for(const b of tracked){const margin=.25+(b.held?b.gap*.35:0);zones.push({x:(b.x-b.w*margin)*canvas.width,y:(b.y-b.h*(margin+.05))*canvas.height,w:b.w*(1+2*margin)*canvas.width,h:b.h*(1.1+2*margin)*canvas.height});}
+ for(const b of tracked){const margin=b.margin??.25+(b.held?b.gap*.35:0);zones.push({x:(b.x-b.w*margin)*canvas.width,y:(b.y-b.h*(margin+.05))*canvas.height,w:b.w*(1+2*margin)*canvas.width,h:b.h*(1.1+2*margin)*canvas.height});}
  for(const m of masks){const r=manualAt(m,snapshotTime);if(r)zones.push({x:r.x*canvas.width,y:r.y*canvas.height,w:r.w*canvas.width,h:r.h*canvas.height});}
  // Each zone is blurred from the source image: draw the strongest blur last so a small zone cannot weaken a larger one.
  zones.sort((a,b)=>Math.max(a.w,a.h)-Math.max(b.w,b.h)).forEach(zone=>region(zone,mode));

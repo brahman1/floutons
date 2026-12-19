@@ -30,12 +30,13 @@ export class FaceTracker{
   return this.tracks.map(t=>({...t.box,held:!matched.has(t.id),gap:time-t.lastSeen,id:t.id}));
  }
 }
-export function matchPatch(before,after,width,height,rect,pdx,pdy){
+// reach is the furthest search, in pixels, around the predicted movement.
+export function matchPatch(before,after,width,height,rect,pdx,pdy,reach=20){
   const x=Math.round(rect.x*width),y=Math.round(rect.y*height),w=Math.max(4,Math.round(rect.w*width)),h=Math.max(4,Math.round(rect.h*height));
   if(x<0||y<0||x+w>=width||y+h>=height)return null;
   const samples=[];let mean=0;for(let j=1;j<h-1;j+=Math.max(1,Math.floor(h/10)))for(let i=1;i<w-1;i+=Math.max(1,Math.floor(w/10))){const v=before[(y+j)*width+x+i];samples.push([i,j,v]);mean+=v;}mean/=samples.length;
   let variance=0;for(const s of samples)variance+=Math.abs(s[2]-mean);if(variance/samples.length<5)return null;
-  const px=Math.round(pdx*width),py=Math.round(pdy*height),radius=Math.min(20,Math.max(12,Math.round(w*.6)));let best=Infinity,bx=0,by=0;
+  const px=Math.round(pdx*width),py=Math.round(pdy*height),radius=Math.min(reach,Math.max(12,Math.round(w*.6)));let best=Infinity,bx=0,by=0;
   const test=(dx,dy)=>{if(x+dx<0||y+dy<0||x+dx+w>=width||y+dy+h>=height)return;let error=0;for(const [i,j,v] of samples)error+=Math.abs(v-after[(y+j+dy)*width+x+i+dx]);error/=samples.length;error+=Math.hypot(dx-px,dy-py)*.03;if(error<best){best=error;bx=dx;by=dy;}};
   for(let dy=py-radius;dy<=py+radius;dy+=2)for(let dx=px-radius;dx<=px+radius;dx+=2)test(dx,dy);
   // The search above moves two pixels at a time: refine around its best position.
